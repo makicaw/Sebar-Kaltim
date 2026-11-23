@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEBAR-Kaltim WebGIS</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="kepala">
+    <div>
+      <h1 id="judul">SEBAR-Kaltim</h1>
+      <p id="subjudul"></p>
+    </div>
+    <span id="lencana-mode" class="lencana"></span>
+  </header>
+
+  <main class="tata-letak">
+    <div id="peta"></div>
+
+    <aside class="panel">
+      <!-- 1. WAKTU -->
+      <section class="kartu">
+        <h2>Tanggal</h2>
+        <div class="baris-tanggal">
+          <button id="tombol-putar" class="tombol kecil" title="Putar animasi">▶</button>
+          <input id="slider-tanggal" type="range" min="0" max="31" value="0">
+        </div>
+        <div class="info-tanggal">
+          <strong id="label-tanggal">—</strong>
+          <span id="info-angin" class="redup"></span>
+        </div>
+      </section>
+
+      <!-- 2. FILTER -->
+      <section class="kartu">
+        <h2>Pencarian & filter</h2>
+        <label class="label">Kabupaten/kota
+          <select id="pilih-kab"><option value="">Seluruh Kalimantan Timur</option></select>
+        </label>
+        <div class="label">Kategori ISPU yang ditampilkan</div>
+        <div id="filter-ispu" class="filter-ispu"></div>
+        <div class="label">Transparansi layer</div>
+        <label class="slider-label">PM2.5 <input id="opasitas-pm25" type="range" min="0" max="100" value="65"></label>
+        <label class="slider-label">Dampak <input id="opasitas-dampak" type="range" min="0" max="100" value="55"></label>
+      </section>
+
+      <!-- 3. RINGKASAN DAMPAK -->
+      <section class="kartu">
+        <h2>Ringkasan dampak <span id="judul-wilayah" class="redup"></span></h2>
+        <div class="ubin-angka">
+          <div><span id="angka-jiwa">—</span><small>jiwa ≥ Tidak Sehat</small></div>
+          <div><span id="angka-faskes">—</span><small>faskes terpapar</small></div>
+          <div><span id="angka-sekolah">—</span><small>sekolah terpapar</small></div>
+          <div><span id="angka-luar">—</span><small>PM2.5 dari api luar Kaltim</small></div>
+        </div>
+        <canvas id="grafik-kategori" height="190"></canvas>
+        <p class="catatan">Jiwa terpapar = penduduk kab/kota × porsi luas pada tiap kategori (asumsi sebaran penduduk merata; diganti WorldPop pada analisis akhir).</p>
+        <details>
+          <summary>Tabel per kabupaten/kota</summary>
+          <div class="gulir-tabel"><table id="tabel-dampak"></table></div>
+        </details>
+      </section>
+
+      <!-- 4. STASIUN -->
+      <section class="kartu">
+        <h2>PM2.5 di stasiun Samarinda</h2>
+        <canvas id="grafik-stasiun" height="170"></canvas>
+        <p id="catatan-stasiun" class="catatan"></p>
+      </section>
+
+      <!-- 5. ON-THE-FLY -->
+      <section class="kartu">
+        <h2>Simulasi on-the-fly</h2>
+        <p class="catatan">Tambah titik api atau ubah angin, lalu peta PM2.5 dan dampak dihitung ulang langsung di browser.</p>
+        <button id="tombol-tambah-api" class="tombol">＋ Tambah titik api (klik peta)</button>
+        <div class="dua-kolom">
+          <label class="label">FRP (MW)<input id="in-frp" type="number" value="80" min="1" step="1"></label>
+          <label class="label">Lahan<select id="in-lahan"><option value="gambut">Gambut</option><option value="mineral">Mineral</option></select></label>
+        </div>
+        <label class="centang"><input id="in-angin-manual" type="checkbox"> Pakai angin manual</label>
+        <div class="dua-kolom">
+          <label class="label">Arah dari (°)<input id="in-arah" type="number" value="135" min="0" max="359"></label>
+          <label class="label">Kecepatan (m/s)<input id="in-kecepatan" type="number" value="3" min="0.5" step="0.5"></label>
+          <label class="label">Lapisan batas (m)<input id="in-pbl" type="number" value="900" min="100" step="50"></label>
+          <label class="label">Stabilitas
+            <select id="in-stabilitas">
+              <option>A</option><option>B</option><option>C</option><option selected>D</option><option>E</option><option>F</option>
+            </select>
+          </label>
+          <label class="label">Jam aktif/hari<input id="in-jam" type="number" value="8" min="1" max="24"></label>
+          <label class="label">Faktor kalibrasi<input id="in-kalibrasi" type="number" value="1" min="0.1" step="0.1"></label>
+        </div>
+        <div class="baris-tombol">
+          <button id="tombol-reset" class="tombol sekunder">Hapus skenario</button>
+          <span id="info-hitung" class="redup"></span>
+        </div>
+      </section>
+
+      <!-- 6. UNDUH -->
+      <section class="kartu">
+        <h2>Unduh hasil</h2>
+        <div class="baris-tombol">
+          <button id="unduh-dampak" class="tombol sekunder">Tabel dampak (CSV)</button>
+          <button id="unduh-grid" class="tombol sekunder">Grid PM2.5 (CSV)</button>
+        </div>
+      </section>
+
+      <p class="kredit">Batas: geoBoundaries (BPS/OCHA 2020). Fasilitas: © OpenStreetMap contributors (ODbL).
+        Kategori ISPU: Permen LHK P.14/2020.</p>
+    </aside>
+  </main>
+
+  <div id="layar-muat" class="layar-muat">Memuat data…</div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/ispu.js"></script>
+  <script src="js/dispersi.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
