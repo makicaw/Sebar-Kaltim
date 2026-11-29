@@ -55,15 +55,29 @@ async function muatData() {
 
 /* =================== 2. PETA DAN LAYER =================== */
 function siapkanPeta() {
-  const peta = L.map('peta', { zoomControl: true, preferCanvas: true }).setView(CONFIG.pusat, CONFIG.zoom);
+  const peta = L.map('peta', { zoomControl: false, preferCanvas: true, minZoom: 3 }).setView(CONFIG.pusat, CONFIG.zoom);
   L_.peta = peta;
 
-  const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    { maxZoom: 18, attribution: '© OpenStreetMap contributors' }).addTo(peta);
-  const citra = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    { maxZoom: 18, attribution: 'Citra © Esri' });
-  const terang = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    { maxZoom: 18, attribution: '© OpenStreetMap © CARTO' });
+  // Peta dasar: citra satelit sebagai bawaan (seperti Google Earth)
+  L_.basemap = {
+    citra: { nama: 'Citra satelit (Esri World Imagery)', status: 'Imagery: Esri World Imagery',
+      layer: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom: 18, attribution: 'Citra © Esri, Maxar, Earthstar Geographics' }) },
+    label: { nama: 'Citra + nama tempat', status: 'Imagery: Esri World Imagery + labels',
+      layer: L.layerGroup([
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          { maxZoom: 18, attribution: 'Citra © Esri, Maxar, Earthstar Geographics' }),
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+          { maxZoom: 18 })]) },
+    osm: { nama: 'Peta jalan (OpenStreetMap)', status: 'Map data: © OpenStreetMap contributors',
+      layer: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        { maxZoom: 18, attribution: '© OpenStreetMap contributors' }) },
+    terang: { nama: 'Peta terang (CARTO)', status: 'Map data: © OpenStreetMap © CARTO',
+      layer: L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+        { maxZoom: 18, attribution: '© OpenStreetMap © CARTO' }) }
+  };
+  L_.basemapAktif = 'label';
+  L_.basemap.label.layer.addTo(peta);
 
   // Pane agar urutan tumpukan jelas: dampak < PM2.5 < garis batas < titik
   peta.createPane('paneDampak').style.zIndex = 410;
@@ -73,7 +87,7 @@ function siapkanPeta() {
 
   // --- Kelompok PARAMETER ---
   L_.batas = L.geoJSON(S.batas, { pane: 'paneBatas', interactive: false,
-    style: { color: '#3b3530', weight: 1.2, fill: false } }).addTo(peta);
+    style: { color: '#ffe94d', weight: 1.4, fill: false } }).addTo(peta);
   L_.titikApi = L.layerGroup().addTo(peta);
   L_.angin = L.layerGroup().addTo(peta);
 
@@ -90,25 +104,180 @@ function siapkanPeta() {
   // --- Skenario on-the-fly ---
   L_.skenario = L.layerGroup().addTo(peta);
 
-  L.control.layers(
-    { 'OpenStreetMap': osm, 'Citra satelit (Esri)': citra, 'Peta terang (CARTO)': terang },
-    {
-      '<b>Parameter</b> · Batas kab/kota': L_.batas,
-      '<b>Parameter</b> · Titik api (FRP)': L_.titikApi,
-      '<b>Parameter</b> · Angin harian': L_.angin,
-      '<b>Hasil model</b> · PM2.5 harian': L_.pm25,
-      '<b>Hasil model</b> · Stasiun pembanding': L_.stasiun,
-      '<b>Dampak</b> · % penduduk ≥ Tidak Sehat': L_.dampak,
-      '<b>Dampak</b> · Fasilitas terpapar': L_.fasilitas,
-      'Skenario on-the-fly': L_.skenario
-    },
-    { collapsed: window.innerWidth < 860 }
-  ).addTo(peta);
-
   L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(peta);
   tambahLegenda(peta);
+  siapkanStatusBar(peta);
 
   peta.on('click', e => { if (S.skenario.modeTambah) tambahSumberSkenario(e.latlng); });
+}
+
+/* ---------- Kontrol bergaya Google Earth ---------- */
+
+function kembaliKeKaltim() {
+  L_.peta.flyTo(CONFIG.pusat, CONFIG.zoom, { duration: 0.8 });
+}
+
+/** Koordinat kursor (DMS) dan ketinggian pandang, seperti bilah status Google Earth. */
+function siapkanStatusBar(peta) {
+  const elKoord = document.getElementById('status-koordinat');
+  const elAlt = document.getElementById('status-ketinggian');
+  const dms = (v, pos, neg) => {
+    const a = Math.abs(v), d = Math.floor(a), mFull = (a - d) * 60, m = Math.floor(mFull);
+    const s = ((mFull - m) * 60).toFixed(2).padStart(5, '0');
+    return `${d}°${String(m).padStart(2, '0')}'${s}" ${v >= 0 ? pos : neg}`;
+  };
+  peta.on('mousemove', e => {
+    elKoord.textContent = `${dms(e.latlng.lat, 'N', 'S')}   ${dms(e.latlng.lng, 'E', 'W')}`;
+  });
+  const perbaruiAlt = () => {
+    // Ketinggian pandang ≈ lebar tanah yang terlihat secara vertikal (perkiraan, seperti "eye alt")
+    const lat = peta.getCenter().lat;
+    const mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / Math.pow(2, peta.getZoom() + 8);
+    const alt = mpp * peta.getSize().y;
+    elAlt.textContent = 'eye alt ' + (alt >= 10000 ? Math.round(alt / 1000).toLocaleString('id-ID') + ' km'
+      : Math.round(alt).toLocaleString('id-ID') + ' m');
+  };
+  peta.on('zoomend moveend resize', perbaruiAlt);
+  perbaruiAlt();
+}
+
+function gantiBasemap(kunci) {
+  if (!L_.basemap[kunci] || kunci === L_.basemapAktif) return;
+  L_.peta.removeLayer(L_.basemap[L_.basemapAktif].layer);
+  L_.basemap[kunci].layer.addTo(L_.peta);
+  L_.basemapAktif = kunci;
+  document.getElementById('status-citra').textContent = L_.basemap[kunci].status;
+  const r = document.querySelector(`#pilih-basemap input[value="${kunci}"]`);
+  if (r) r.checked = true;
+}
+
+/** Panel "Places": pohon layer dengan folder dan kotak centang, seperti Google Earth. */
+function siapkanPohonLayer() {
+  const pohon = [
+      { nama: 'Parameter', anak: [
+        { nama: 'Batas kab/kota', layer: L_.batas, tanda: '#ffe94d', ket: 'geoBoundaries (BPS/OCHA 2020)' },
+        { nama: 'Titik api (FRP)', layer: L_.titikApi, tanda: '#ff7a1a', bulat: true, ket: 'ukuran = FRP; coklat = gambut' },
+        { nama: 'Angin harian', layer: L_.angin, tanda: '#9fd0ff', ket: 'panah = arah angin bertiup' }] },
+      { nama: 'Hasil model', anak: [
+        { nama: 'PM2.5 harian (ISPU)', layer: L_.pm25, tanda: ISPU[2].warna, ket: 'kategori Baik tidak diwarnai' },
+        { nama: 'Stasiun pembanding', layer: L_.stasiun, tanda: '#2e9e44', bulat: true, ket: 'Samarinda (aqicn.org)' }] },
+      { nama: 'Dampak', anak: [
+        { nama: '% penduduk ≥ Tidak Sehat', layer: L_.dampak, tanda: '#d94801', ket: 'klik wilayah untuk rincian' },
+        { nama: 'Fasilitas terpapar', layer: L_.fasilitas, tanda: '#c2185b', bulat: true, ket: 'RS, puskesmas, sekolah, bandara, pelabuhan' }] },
+      { nama: 'Skenario on-the-fly', layer: L_.skenario, tanda: '#f08a24', bulat: true, ket: 'titik api tambahan pengguna' }
+  ];
+
+  const ul = document.getElementById('pohon-layer');
+  const semuaCentang = [];
+
+  function buat(item, induk) {
+    const li = document.createElement('li');
+    const baris = document.createElement('div');
+    baris.className = 'ge-simpul';
+    const folder = !!item.anak;
+    const cek = document.createElement('input');
+    cek.type = 'checkbox'; cek.checked = true;
+
+    if (folder) {
+      const panah = document.createElement('span');
+      panah.className = 'ge-panah'; panah.textContent = '▼';
+      panah.onclick = () => { li.classList.toggle('tutup'); panah.textContent = li.classList.contains('tutup') ? '▶' : '▼'; };
+      baris.append(panah, cek);
+      const ik = document.createElement('span'); ik.className = 'ge-folder'; baris.append(ik);
+    } else {
+      const spasi = document.createElement('span'); spasi.className = 'ge-panah';
+      const t = document.createElement('span'); t.className = 'ge-tanda' + (item.bulat ? ' bulat' : '');
+      t.style.background = item.tanda;
+      baris.append(spasi, cek, t);
+    }
+    const nm = document.createElement('span');
+    nm.className = 'ge-nama' + (folder ? ' folder' : ''); nm.textContent = item.nama;
+    baris.append(nm);
+    li.append(baris);
+    if (item.ket) {
+      const k = document.createElement('div'); k.className = 'ge-keterangan'; k.textContent = item.ket; li.append(k);
+    }
+
+    if (folder) {
+      const sub = document.createElement('ul');
+      const anakCek = item.anak.map(a => buat(a, sub));
+      li.append(sub);
+      cek.addEventListener('change', () => {
+        const target = cek.checked;   // simpan dulu: perbaruiInduk() bisa mengubah cek.checked di tengah loop
+        anakCek.forEach(c => { if (c.checked !== target || c.indeterminate) { c.checked = target; c.indeterminate = false; c.dispatchEvent(new Event('change')); } });
+        perbaruiInduk();
+      });
+      cek._anak = anakCek;
+    } else {
+      cek.addEventListener('change', () => {
+        cek.checked ? L_.peta.addLayer(item.layer) : L_.peta.removeLayer(item.layer);
+        perbaruiInduk();
+      });
+    }
+    semuaCentang.push(cek);
+    induk.append(li);
+    return cek;
+  }
+
+  function perbaruiInduk() {
+    // Folder tercentang jika semua anaknya tercentang; setengah jika sebagian
+    for (const c of semuaCentang.slice().reverse()) {
+      if (!c._anak) continue;
+      const n = c._anak.filter(a => a.checked || a.indeterminate).length;
+      const penuh = c._anak.every(a => a.checked && !a.indeterminate);
+      c.checked = penuh; c.indeterminate = !penuh && n > 0;
+    }
+  }
+
+  pohon.forEach(p => buat(p, ul));
+}
+
+/** Panel "Layers": pilihan peta dasar. */
+function siapkanPilihanBasemap() {
+  const w = document.getElementById('pilih-basemap');
+  for (const [kunci, b] of Object.entries(L_.basemap)) {
+    const l = document.createElement('label');
+    l.innerHTML = `<input type="radio" name="basemap" value="${kunci}" ${kunci === L_.basemapAktif ? 'checked' : ''}> ${b.nama}`;
+    l.querySelector('input').addEventListener('change', () => gantiBasemap(kunci));
+    w.append(l);
+  }
+  document.getElementById('status-citra').textContent = L_.basemap[L_.basemapAktif].status;
+}
+
+/** Tombol-tombol bilah alat. */
+function siapkanMenuDanToolbar() {
+  const app = document.querySelector('.ge-app');
+  const aksi = {
+    'unduh-dampak': unduhDampak,
+    'unduh-grid': unduhGrid,
+    'sidebar': () => {
+      if (window.innerWidth <= 860) app.classList.toggle('sidebar-hp');
+      else app.classList.toggle('tanpa-sidebar');
+      setTimeout(() => L_.peta.invalidateSize(), 50);
+    },
+    'legenda': () => document.querySelector('.legenda').classList.toggle('sembunyi'),
+    'status': () => app.classList.toggle('tanpa-status'),
+    'reset-view': kembaliKeKaltim,
+    'putar': () => document.getElementById('tombol-putar').click(),
+    'buka-simulasi': () => bukaBagian('bagian-simulasi'),
+    'buka-ringkasan': () => bukaBagian('bagian-ringkasan'),
+    'tambah-api': () => { bukaBagian('bagian-simulasi'); setModeTambah(!S.skenario.modeTambah); },
+    'hapus-skenario': resetSkenario,
+    'basemap-citra': () => gantiBasemap(L_.basemapAktif === 'label' ? 'citra' : 'label'),
+    'basemap-osm': () => gantiBasemap('osm')
+  };
+  document.querySelectorAll('[data-aksi]').forEach(el =>
+    el.addEventListener('click', () => (aksi[el.dataset.aksi] || (() => {}))()));
+}
+
+function bukaBagian(id) {
+  const d = document.getElementById(id);
+  const app = document.querySelector('.ge-app');
+  app.classList.remove('tanpa-sidebar');
+  if (window.innerWidth <= 860) app.classList.add('sidebar-hp');
+  d.open = true;
+  d.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => L_.peta.invalidateSize(), 50);
 }
 
 function kanvasKosong() {
@@ -116,7 +285,7 @@ function kanvasKosong() {
 }
 
 function tambahLegenda(peta) {
-  const leg = L.control({ position: 'bottomright' });
+  const leg = L.control({ position: 'topright' });
   leg.onAdd = () => {
     const d = L.DomUtil.create('details', 'legenda');
     d.open = window.innerWidth >= 860;
@@ -125,7 +294,7 @@ function tambahLegenda(peta) {
       ISPU.map((k, i) => `<div><i style="background:${k.warna}"></i>${k.nama} ` +
         `<span style="color:#777">${i === 0 ? '≤ 15,5' : i === 4 ? '> 250,4' : `${ISPU[i - 1].maks + 0.1}–${k.maks}`}</span></div>`).join('') +
       '<h4>Titik api</h4><div><i class="bulat" style="background:#7a1f0a"></i>Gambut</div>' +
-      '<div><i class="bulat" style="background:#ff7a1a"></i>Mineral</div><div style="color:#777">ukuran = FRP (MW)</div>' +
+      '<div><i class="bulat" style="background:#ff7a1a"></i>Mineral</div><div><span>ukuran = FRP (MW)</span></div>' +
       '<h4>% penduduk ≥ Tidak Sehat</h4>' +
       [[0, '0%'], [0.1, '1–10%'], [0.3, '10–30%'], [0.6, '30–60%'], [0.9, '> 60%']]
         .map(([v, t]) => `<div><i style="background:${warnaPersen(v)}"></i>${t}</div>`).join('');
@@ -366,8 +535,10 @@ function gambarDampak() {
   L_.dampak.setStyle(f => {
     const x = d[f.properties.nama];
     const disorot = S.filterKab && S.filterKab === f.properties.nama;
-    return { pane: 'paneDampak', fillColor: warnaPersen(x ? x.persenTS : 0),
-      fillOpacity: +nilaiInput('opasitas-dampak') / 100, weight: disorot ? 3 : 0, color: '#1f1b17' };
+    const p = x ? x.persenTS : 0;
+    // Wilayah 0% tidak diwarnai agar citra satelit tetap terlihat jelas
+    return { pane: 'paneDampak', fillColor: warnaPersen(p),
+      fillOpacity: p > 0 ? +nilaiInput('opasitas-dampak') / 100 : 0, weight: disorot ? 3 : 0, color: '#00e5ff' };
   });
 }
 
@@ -414,7 +585,9 @@ function gambarStasiun(grid) {
     fillColor: v !== null ? warnaISPU(v) : '#999', fillOpacity: 1 })
     .bindPopup(`<div class="pop"><h3>${st.nama}</h3><table>
       <tr><td>Model</td><td><b>${v !== null ? v.toFixed(1) : '–'} µg/m³</b></td></tr>
-      <tr><td>Observasi</td><td>${obs ? obs.pm25 + ' µg/m³' : 'belum ada data'}</td></tr></table></div>`)
+      <tr><td>Observasi</td><td>${obs ? `<b>${obs.pm25} µg/m³</b> (${ISPU[kategoriISPU(obs.pm25)].nama})` : 'belum ada data'}</td></tr>
+      ${obs && obs.aqi !== undefined ? `<tr><td>Indeks asli</td><td>AQI ${obs.aqi} (aqicn.org)</td></tr>` : ''}</table>
+      <small>Koordinat stasiun masih perkiraan.</small></div>`)
     .addTo(L_.stasiun);
 }
 
@@ -485,7 +658,7 @@ function perbaruiGrafikStasiun() {
   }
   G.stasiun.update('none');
   document.getElementById('catatan-stasiun').textContent = S.obsStasiun
-    ? 'Garis hitam = observasi stasiun. Klik titik grafik untuk lompat ke tanggal itu.'
+    ? 'Garis hitam = observasi stasiun Samarinda (aqicn.org, indeks AQI dikonversi ke µg/m³ dengan breakpoint US EPA 2024). Klik titik grafik untuk lompat ke tanggal itu.'
     : 'Observasi belum dimuat: letakkan data/stasiun_pm25.csv (kolom tanggal,pm25) dari Orang 4. Klik grafik untuk lompat tanggal.';
 }
 
@@ -518,6 +691,7 @@ function setModeTambah(aktif) {
   const b = document.getElementById('tombol-tambah-api');
   b.classList.toggle('aktif', aktif);
   b.textContent = aktif ? 'Klik peta untuk menaruh titik api… (klik lagi untuk selesai)' : '＋ Tambah titik api (klik peta)';
+  document.getElementById('tool-tambah-api').classList.toggle('aktif', aktif);
   L_.peta.getContainer().style.cursor = aktif ? 'crosshair' : '';
 }
 
@@ -566,9 +740,16 @@ function siapkanKontrol() {
   slider.max = S.tanggal.length - 1;
   slider.addEventListener('input', () => setTanggal(+slider.value));
 
-  document.getElementById('tombol-putar').addEventListener('click', e => {
-    if (S.putar) { clearInterval(S.putar); S.putar = null; e.target.textContent = '▶'; return; }
-    e.target.textContent = '❚❚';
+  document.getElementById('skala-awal').textContent = formatTanggal(S.tanggal[0]);
+  document.getElementById('skala-akhir').textContent = formatTanggal(S.tanggal[S.tanggal.length - 1]);
+
+  const tombolPutar = document.getElementById('tombol-putar');
+  tombolPutar.addEventListener('click', () => {
+    const toolPutar = document.getElementById('tool-putar');
+    if (S.putar) {
+      clearInterval(S.putar); S.putar = null; tombolPutar.textContent = '▶'; toolPutar.classList.remove('aktif'); return;
+    }
+    tombolPutar.textContent = '❚❚'; toolPutar.classList.add('aktif');
     S.putar = setInterval(() => setTanggal((S.idx + 1) % S.tanggal.length), 900);
   });
 
@@ -606,6 +787,10 @@ function siapkanKontrol() {
 
   document.getElementById('unduh-dampak').addEventListener('click', unduhDampak);
   document.getElementById('unduh-grid').addEventListener('click', unduhGrid);
+
+  siapkanPohonLayer();
+  siapkanPilihanBasemap();
+  siapkanMenuDanToolbar();
 }
 
 /* =================== MULAI =================== */
