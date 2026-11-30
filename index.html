@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SEBAR-Kaltim WebGIS</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="css/style.css?v=20261130d">
+</head>
+<body>
+<div class="ge-app">
+
+  <!-- ===== Bilah judul ===== -->
+  <header class="ge-judul">
+    <span class="ge-logo" aria-hidden="true"></span>
+    <span><b id="judul">SEBAR-Kaltim</b> <span id="subjudul" class="ge-subjudul"></span></span>
+    <span id="lencana-mode" class="lencana"></span>
+  </header>
+
+  <!-- ===== Bilah alat ===== -->
+  <div class="ge-toolbar" role="toolbar">
+    <button class="ge-ikon" data-aksi="sidebar" title="Tampilkan/sembunyikan sidebar">
+      <svg viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="1.5"/><rect x="2" y="3" width="6" height="14" rx="1.5" class="isi"/></svg></button>
+    <span class="ge-pemisah"></span>
+    <button class="ge-ikon" data-aksi="tambah-api" id="tool-tambah-api" title="Tambah titik api skenario (klik peta)">
+      <svg viewBox="0 0 20 20"><path class="api" d="M10 2c1 3 4 4.5 4 8.5A4 4 0 0 1 6 10.5c0-1.6.8-2.6 1.6-3.4.1 1.4.8 2.2 1.6 2.4C9 7 9.5 4.5 10 2z"/><path d="M14.5 13.5h4M16.5 11.5v4" class="garis"/></svg></button>
+    <button class="ge-ikon" data-aksi="hapus-skenario" title="Hapus skenario">
+      <svg viewBox="0 0 20 20"><path d="M5 6h10l-1 11H6z"/><path d="M3.5 6h13M8 3.5h4" class="garis"/></svg></button>
+    <span class="ge-pemisah"></span>
+    <button class="ge-ikon" data-aksi="putar" id="tool-putar" title="Putar animasi tanggal">
+      <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M8.3 6.8l5 3.2-5 3.2z" class="isi"/></svg></button>
+    <button class="ge-ikon" data-aksi="buka-ringkasan" title="Ringkasan dampak">
+      <svg viewBox="0 0 20 20"><path d="M3 17V9h3v8zM8.5 17V4h3v13zM14 17v-6h3v6z" class="isi"/></svg></button>
+    <span class="ge-pemisah"></span>
+    <button class="ge-ikon" data-aksi="basemap-citra" title="Citra satelit">
+      <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5" class="bumi"/><path d="M5 8c2 0 2-2 4-2s1 3 3 3 2-2 3-1M6 14c1-1 3 0 4-1s2 1 4 0" class="garis"/></svg></button>
+    <button class="ge-ikon" data-aksi="basemap-osm" title="Peta jalan (OpenStreetMap)">
+      <svg viewBox="0 0 20 20"><path d="M2 5l5-2 6 2 5-2v12l-5 2-6-2-5 2z"/><path d="M7 3v12M13 5v12" class="garis"/></svg></button>
+    <button class="ge-ikon" data-aksi="legenda" title="Legenda">
+      <svg viewBox="0 0 20 20"><rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M6 7h2M6 10h2M6 13h2M10 7h4M10 10h4M10 13h4" class="garis"/></svg></button>
+    <span class="ge-pemisah"></span>
+    <button class="ge-ikon" data-aksi="unduh-dampak" title="Unduh tabel dampak (CSV)">
+      <svg viewBox="0 0 20 20"><path d="M10 3v9M6.5 8.5L10 12l3.5-3.5M4 14v3h12v-3" class="garis"/></svg></button>
+    <button class="ge-ikon" data-aksi="reset-view" title="Kembali ke Kalimantan Timur">
+      <svg viewBox="0 0 20 20"><path d="M3 10l7-6 7 6M5 8.5V17h10V8.5" class="garis"/></svg></button>
+  </div>
+
+  <div class="ge-isi">
+    <!-- ===== Sidebar ===== -->
+    <aside class="ge-sidebar" id="ge-sidebar">
+
+      <details class="ge-bagian" open>
+        <summary>Layers</summary>
+        <div class="ge-badan">
+          <label class="label label-awal">Wilayah (zoom otomatis)
+            <select id="pilih-kab"><option value="">Seluruh Kalimantan Timur</option></select>
+          </label>
+          <div class="label">Sumber peta ISPU (dipakai juga untuk analisis dampak)</div>
+          <div id="pilih-sumber" class="ge-radio"></div>
+          <div id="info-sumber" class="catatan"></div>
+          <div class="label">Layer peta</div>
+          <ul id="pohon-layer" class="ge-pohon"></ul>
+          <div class="label">Peta dasar</div>
+          <div id="pilih-basemap" class="ge-radio"></div>
+          <div class="label">Kategori ISPU yang ditampilkan</div>
+          <div id="filter-ispu" class="filter-ispu"></div>
+          <div class="label">Transparansi layer</div>
+          <label class="slider-label">PM2.5 <input id="opasitas-pm25" type="range" min="0" max="100" value="65"></label>
+          <label class="slider-label">Dampak <input id="opasitas-dampak" type="range" min="0" max="100" value="55"></label>
+        </div>
+      </details>
+
+      <details class="ge-bagian" id="bagian-ringkasan" open>
+        <summary>Ringkasan dampak <span id="judul-wilayah" class="redup"></span></summary>
+        <div class="ge-badan">
+          <div class="ubin-angka">
+            <div><span id="angka-jiwa">—</span><small>jiwa ≥ Tidak Sehat</small></div>
+            <div><span id="angka-faskes">—</span><small>faskes terpapar</small></div>
+            <div><span id="angka-sekolah">—</span><small>sekolah terpapar</small></div>
+            <div><span id="angka-luar">—</span><small>PM2.5 dari api luar Kaltim</small></div>
+          </div>
+          <canvas id="grafik-kategori" height="190"></canvas>
+          <p class="catatan">Jiwa terpapar = penduduk kab/kota × porsi luas pada tiap kategori (asumsi sebaran penduduk merata; diganti WorldPop pada analisis akhir).</p>
+          <details>
+            <summary>Tabel per kabupaten/kota</summary>
+            <div class="gulir-tabel"><table id="tabel-dampak"></table></div>
+          </details>
+        </div>
+      </details>
+
+      <details class="ge-bagian">
+        <summary>PM2.5 di stasiun Samarinda</summary>
+        <div class="ge-badan">
+          <canvas id="grafik-stasiun" height="170"></canvas>
+          <p id="catatan-stasiun" class="catatan"></p>
+        </div>
+      </details>
+
+      <details class="ge-bagian" id="bagian-simulasi">
+        <summary>Simulasi on-the-fly</summary>
+        <div class="ge-badan">
+          <p class="catatan">Tambah titik api atau ubah angin, lalu peta PM2.5 dan dampak dihitung ulang langsung di browser.</p>
+          <button id="tombol-tambah-api" class="tombol">＋ Tambah titik api (klik peta)</button>
+          <div class="dua-kolom">
+            <label class="label">FRP (MW)<input id="in-frp" type="number" value="80" min="1" step="1"></label>
+            <label class="label">Lahan<select id="in-lahan"><option value="gambut">Gambut</option><option value="mineral">Mineral</option></select></label>
+          </div>
+          <label class="centang"><input id="in-angin-manual" type="checkbox"> Pakai angin manual</label>
+          <div class="dua-kolom">
+            <label class="label">Arah dari (°)<input id="in-arah" type="number" value="135" min="0" max="359"></label>
+            <label class="label">Kecepatan (m/s)<input id="in-kecepatan" type="number" value="3" min="0.5" step="0.5"></label>
+            <label class="label">Lapisan batas (m)<input id="in-pbl" type="number" value="900" min="100" step="50"></label>
+            <label class="label">Stabilitas
+              <select id="in-stabilitas">
+                <option>A</option><option>B</option><option>C</option><option selected>D</option><option>E</option><option>F</option>
+              </select>
+            </label>
+            <label class="label">Jam aktif/hari<input id="in-jam" type="number" value="8" min="1" max="24"></label>
+            <label class="label">Faktor kalibrasi<input id="in-kalibrasi" type="number" value="1" min="0.1" step="0.1"></label>
+          </div>
+          <div class="baris-tombol">
+            <button id="tombol-reset" class="tombol sekunder">Hapus skenario</button>
+            <span id="info-hitung" class="redup"></span>
+          </div>
+        </div>
+      </details>
+
+      <details class="ge-bagian">
+        <summary>Unduh hasil</summary>
+        <div class="ge-badan">
+          <div class="baris-tombol">
+            <button id="unduh-dampak" class="tombol sekunder">Tabel dampak (CSV)</button>
+            <button id="unduh-grid" class="tombol sekunder">Grid PM2.5 (CSV)</button>
+          </div>
+          <p class="kredit">Batas: geoBoundaries (BPS/OCHA 2020). Fasilitas: © OpenStreetMap contributors (ODbL).
+            Kategori ISPU: Permen LHK P.14/2020.</p>
+        </div>
+      </details>
+    </aside>
+
+    <!-- ===== Peta ===== -->
+    <main class="ge-peta-wadah">
+      <div id="peta"></div>
+
+      <!-- Kontrol tanggal: tengah bawah -->
+      <div class="ge-waktu" id="ge-waktu">
+        <button id="tombol-putar" class="ge-putar" title="Putar animasi">▶</button>
+        <div class="ge-waktu-isi">
+          <div class="ge-waktu-atas">
+            <strong id="label-tanggal">—</strong>
+            <span id="sumber-pm25" class="sumber-pm25"></span>
+            <span id="info-angin"></span>
+          </div>
+          <input id="slider-tanggal" type="range" min="0" max="31" value="0" aria-label="Tanggal">
+          <div class="ge-waktu-skala"><span id="skala-awal"></span><span id="skala-akhir"></span></div>
+        </div>
+      </div>
+
+      <!-- Bilah status (gaya Google Earth) -->
+      <div class="ge-status" id="ge-status">
+        <span id="status-citra">Imagery: Esri World Imagery</span>
+        <span id="status-koordinat">—</span>
+        <span id="status-ketinggian">eye alt —</span>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div id="layar-muat" class="layar-muat">Memuat data…</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="js/config.js?v=20261130d"></script>
+<script src="js/ispu.js?v=20261130d"></script>
+<script src="js/dispersi.js?v=20261130d"></script>
+<script src="js/data.js?v=20261130d"></script>
+<script src="js/app.js?v=20261130d"></script>
+</body>
+</html>
